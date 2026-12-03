@@ -16,9 +16,10 @@ import { recalcMods, TBY } from './research.js';
 import { neighNations } from './map.js';
 import { aiThink, aiWar } from './ai.js';
 import { seedNavies, moveShips, seaCombat } from './navy.js';
-import { SFX } from './util.js';
+import { SFX, hash } from './util.js';
 import { tickEvents } from './events.js';
 import { ZERO, Z } from './config.js';
+import { now } from './timers.js';
 import { saveGame } from './save.js';
 import { moveMissiles } from './missiles.js';
 import { econ } from './economy.js';
@@ -54,14 +55,25 @@ export function newGame(me, opts = {}) {
     recalcMods(n); n.ai = n.id !== me; n.al = -1; n.hist = { str: [n.A0], man: [] }; n.autoRec = 0;
     n.warEx = 0; n.free = n.free0 != null ? n.free0 : (n.free0 = n.free);
     if (ZERO && n.alive) {
-      // Start from nothing but land: subsistence economy, no forces, no research.
-      if (n.gdp0 == null) n.gdp0 = n.gdp;
-      n.gdp = Math.max(40, n.gdp0 * Z.gdpK); n.daily = n.gdp / 365;
-      n.gpc = n.gdp * 1e6 / n.pop0;
-      n.treasury = 0; n.pp = Z.startPP; n.rp = 0;
-      n.upDiv = n.daily * 0.0125 * Z.upK / n.A0; n.recCost = n.daily * Z.recK;
+      // Lowest level, not literal zero: a few hundred people and a few hundred dollars. Land stays.
+      if (n.popReal == null) n.popReal = n.pop0 || n.pop;
+      if (n.gdpReal == null) n.gdpReal = n.gdp0 != null ? n.gdp0 : n.gdp;
+      const size = Math.min(1, Math.max(0, (Math.log10(Math.max(1e5, n.popReal)) - 5) / 4));
+      const u = hash(n.name), ug = hash(n.name + ':g');
+      n.pop = n.pop0 = Math.round(100 + 800 * (0.35 * size + 0.65 * u));
+      const dollars = 200 + 700 * (0.35 * size + 0.65 * ug);
+      n.gdp = n.gdp0 = dollars / 1e6;
+      n.daily = n.gdp / 365;
+      n.gpc = dollars / n.pop;
+      n.treasury = (dollars * 1.15) / 1e6;
+      n.pp = Z.startPP; n.rp = 12; n.gi = 1;
+      n.builders = Z.startBuilders || 2;
+      n.resSlots = 1;
+      n.recCount = 0;
+      n.upDiv = n.daily * 0.0125 * Z.upK / Math.max(1, n.A0);
+      n.recCost = Math.max(n.daily * Z.recK, 2 / 1e6);
       const tot = S.P.filter((p) => p.c === n.id).reduce((s, p) => s + p.n, 0) || 1;
-      for (const p of S.P) if (p.c === n.id) p.val = n.daily * p.n / tot;
+      for (const p of S.P) if (p.c === n.id) { p.val = n.daily * p.n / tot; p.dev = p.dev || 0; p.fort = p.fort || 0; }
     }
     initBudget(n); initPolitics(n);
   }
@@ -86,6 +98,7 @@ export function newGame(me, opts = {}) {
   G.votes = []; G.justify = [];
   initNukes(); initAir(); initMissiles(); initMarket();
   for (const n of S.NA) if (n.alive) { econ(n); n.growth = n.eq.growth; n.jobless = n.eq.jobless; n.infl = n.eq.infl; }
+  G.jobs = []; G.jid = 1; G.wall = now(); G.worldAcc = 0;
   if (!opts.quiet && !ZERO) {
     let tries = 0, made = 0;
     const meAl = S.NA[me] ? S.NA[me].al : -2;
@@ -142,8 +155,8 @@ export function dayTick() {
   if (G.me >= 0 && G.armies.some((a) => a.o === G.me && a.fight > 0)) SFX.battle();
   for (const w of G.wars) updateWar(w);
   for (const w of G.wars.slice()) aiWar(w);
-  const sl = G.day % 5;
-  for (const n of NA) { if (n.alive && n.ai && n.id % 5 === sl) aiThink(n); }
+  const sl = ZERO ? (G.day % 2) : (G.day % 5);
+  for (const n of NA) { if (n.alive && n.ai && n.id % (ZERO ? 2 : 5) === sl) aiThink(n); }
   if (G.day % 10 === 0) {
     for (let i = 0; i < N; i++) {
       if (!NA[i].alive) continue;

@@ -13,7 +13,11 @@ svg{width:1em;height:1em;fill:currentColor;vertical-align:-.14em}
 #nav button.on::before{content:"";position:absolute;left:-1px;top:8px;bottom:8px;width:3px;background:var(--or);border-radius:2px}
 #nav button:active{transform:scale(.96)}
 #nav button .dot{position:absolute;right:3px;top:3px;min-width:14px;height:14px;border-radius:3px;background:#e23b3b;box-shadow:0 0 0 1px #000;font-size:9px;font-weight:900;color:#fff;display:grid;place-items:center;padding:0 3px}
-#bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:linear-gradient(180deg,rgba(16,20,26,.94),rgba(10,12,16,.98));border-top:2px solid var(--or);padding:6px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));display:flex;align-items:stretch;gap:8px}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:linear-gradient(180deg,rgba(16,20,26,.94),rgba(10,12,16,.98));border-top:2px solid var(--or);padding:6px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));display:flex;flex-direction:column;align-items:stretch;gap:6px}
+#bar .barrow{display:flex;align-items:stretch;gap:8px}
+#jobsbar,.jobsbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0;font-size:11px;font-weight:700;color:var(--dim);padding:0 4px;min-height:16px}
+#jobsbar .jb-free{color:#f6d48a}
+#jobsbar .jb-dot{margin:0 6px;opacity:.5}
 #bar .cell{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:4px 10px;background:var(--pan2);border:1px solid var(--ln);border-radius:10px;white-space:nowrap;flex:1;text-align:center}
 #bar .cell small{display:block;font-size:11px;color:var(--dim);font-weight:700;line-height:1}
 #bar .cell b{display:block;font-size:16px;line-height:1.15}

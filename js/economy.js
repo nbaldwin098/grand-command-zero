@@ -79,10 +79,11 @@ export function eqFor(n, v) {
   const t = v.tax - n.tax0, i = v.intr - n.intr0;
   const d = v.def - 100, e = v.edu - 100, so = v.soc - 100, f = v.infra - 100, em = v.emp - 100;
   const g0 = n.g0 != null ? n.g0 : 2;
-  const growth = clamp(g0 - t * 0.06 - i * 0.2 + f * 0.03 + (pm.growth || 0) + (n.tradeG || 0), -8, 12);
+  const calm = (50 - (n.unrest || 0)) * 0.05;
+  const growth = g0 - t * 0.06 - i * 0.2 + f * 0.03 + (pm.growth || 0) + (n.tradeG || 0) + (n.giftG || 0) + (n.warG || 0) + calm;
   const jRaw = 5.5 + i * 0.133 - em * 0.06 - (growth - 2) * 0.6 + (pm.jobless || 0);
-  const jobless = clamp(5.5 + i * 0.133 - em * 0.06 - (growth - 2) * 0.6 + (pm.jobless || 0), 0.2, 40);
-  const infl = clamp(3.4 - i * 0.8 + em * 0.02 + d * 0.004 + so * 0.01 + Math.min(4, debtRatio(n) * 1.5) + (pm.infl || 0), -3, 40);
+  const jobless = Math.max(0, jRaw);
+  const infl = 3.4 - i * 0.8 + em * 0.02 + d * 0.004 + so * 0.01 + Math.min(4, debtRatio(n) * 1.5) + (pm.infl || 0);
   const budgetUnrest = t * 0.6 - so * 0.3;
   const res = 1 + e * 0.008 + f * 0.0015 + (n.mod ? n.mod.res : 0) + (pm.res || 0);
   return { growth, jobless, jRaw, infl, budgetUnrest, res };
@@ -187,8 +188,12 @@ export function tickEconomy(n) {
   n.unrest += (n.eq.unrest - n.unrest) * 0.04;
   const wars = S.G.wars.some((w) => w.a === n.id || w.b === n.id);
   n.warEx = wars ? Math.min(81, (n.warEx || 0) + 0.12 * (n.gov === 'dem' ? 1.3 : 1)) : Math.max(0, (n.warEx || 0) - 0.15);
-  n.gi *= 1 + n.growth * (ZERO ? Z.growMul : 1) / 100 / 365;
-  n.pop *= 1 + n.popG / 100 / 365;
+  const rate = n.growth * (ZERO ? Z.growMul : 1) / 100 / 365;
+  if (Number.isFinite(rate) && rate > -0.9) n.gi *= 1 + rate;
+  if (!Number.isFinite(n.gi) || n.gi <= 0) n.gi = 1;
+  const popR = (n.popG || 0) / 100 / 365;
+  if (Number.isFinite(popR) && popR > -0.9) n.pop *= 1 + popR;
+  if (!Number.isFinite(n.pop) || n.pop < 1) n.pop = 1;
   if (S.G.day % 7 === 0) {
     n.hist.str.push(n.army || 0);
     n.hist.man.push(readyMan(n));

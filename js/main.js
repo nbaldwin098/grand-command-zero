@@ -1,6 +1,6 @@
 // Boot the game, run the frame loop, and expose a test hook.
 import { S, Q } from './state.js';
-import { $, tick, ac } from './util.js';
+import { $, tick, ac, fmtM } from './util.js';
 import { buildWorld } from './map.js';
 import { newGame, dayTick, stepDay } from './sim.js';
 import { moveArmies } from './military.js';
@@ -18,6 +18,9 @@ import { news, hudUpdate, toast } from './ui/hud.js';
 import { formAlliance as fa } from './diplomacy.js';
 import { openModal, closeModal, renderModal, showEnd, showNukeEnd, checkEvents, selUpdate, actAll, selectProv, selectArmies } from './ui/modals.js';
 import { bindInput, startGame, toPick, pickNation, onTap, provAt, wireUi } from './ui/input.js';
+import { catchUp, setNow, clearNow, now, finishJobs, queueRecruit, queueDevelop, durationMs, fmtLeft, DAY_MS, CATCHUP_MS, jobsOf, freeBuilders } from './timers.js';
+import { applySave } from './save.js';
+
 
 S.onNews = news;
 S.onEnd = showEnd;
@@ -38,16 +41,18 @@ export function afterDay() {
   checkEvents();
 }
 
-function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
-  last = now;
+S._stepDay = () => { stepDay(); afterDay(); };
+
+function frame(t) {
+  const dt = Math.min(0.1, (t - last) / 1000);
+  last = t;
   const G = S.G;
-  if (G && G.phase === 'play' && !G.paused && !G.mpause && !G.over) {
-    const dd = dt * G.speed / 3; // 1x = 3 real seconds per game day
+  if (G && G.phase === 'play' && !G.over) {
+    catchUp();
+    // Marches take tens of seconds, not a full game day (a game day is one real hour).
+    const dd = dt / 25;
     moveArmies(dd); moveShips(dd); moveWings(dd);
-    acc += dd; G.tod = acc % 1;
-    let g = 0;
-    while (acc >= 1 && g++ < 3) { acc -= 1; G.tod = acc % 1; dayTick(); afterDay(); }
+    G.tod = ((now() / DAY_MS()) % 1);
   }
   if (S.camT) {
     const k = 1 - Math.pow(0.002, dt);
@@ -60,7 +65,7 @@ function frame(now) {
   render(now);
   window.__gcLastMs = performance.now() - t0;
   window.__gcFrames++;
-  if (G && G.phase === 'play' && now - lastHud > 300) { lastHud = now; hudUpdate(); selUpdate(false); }
+  if (G && G.phase === 'play' && t - lastHud > 250) { lastHud = t; hudUpdate(); selUpdate(false); }
   requestAnimationFrame(frame);
 }
 
@@ -107,6 +112,7 @@ window.__GC = {
   armyStr, warOf, renderModal, dayTick, paintAll, pickNation, worldFit,
   uiPad, zoomAt, clampCam, frontInfo, powerOf, powerRank, afterDay,
   S, step() { stepDay(); afterDay(); },
+  catchUp, setNow, clearNow, now, finishJobs, queueRecruit, queueDevelop, durationMs, fmtLeft, DAY_MS, CATCHUP_MS, jobsOf, freeBuilders, fmtM, applySave,
   get fps() { return window.__gcLastMs; },
   stopCam() { S.camT = null; },
   setCam(x, y, s) { S.cam.x = x; S.cam.y = y; if (s != null) S.cam.s = s; S.camT = null; clampCam(); },

@@ -8,6 +8,7 @@ import { orderShip, canShipEnter, carrierStrike } from '../navy.js';
 import { w2s, s2w, zoomAt, clampCam, focusNation, worldFit, paintAll, paintFront, updateLabels, makeHighlightMulti, resize, barH } from '../render.js';
 import { newGame } from '../sim.js';
 import { hasSave, readSave, applySave, saveGame } from '../save.js';
+import { catchUp, now } from '../timers.js';
 import { toast } from './hud.js';
 import { buildNav, buildBar, hudUpdate, hudHide, flag } from './hud.js';
 import { openModal, closeModal, selectProv, selectArmies, selectShip, clearSel, actAll, renderModal, modeTap, setMode, sliderLive, sliderCommit, checkEvents } from './modals.js';
@@ -206,7 +207,7 @@ export function startGame(id, opts) {
   hudHide(false); buildNav(); buildBar(); hudUpdate(); checkEvents();
   focusNation(id, 0.55);
   SFX.ok();
-  if (ZERO) setTimeout(() => toast('You start with nothing but land. Raise taxes in Economy, then recruit your first division in Military.', true), 800);
+  if (ZERO) setTimeout(() => toast('Every country starts small — a few hundred people and a few hundred dollars. Builds take real time and keep running while you\'re away.', true), 800);
 }
 
 export function continueGame() {
@@ -220,12 +221,13 @@ export function continueGame() {
   paintAll(); paintFront(); updateLabels();
   hudHide(false); buildNav(); buildBar(); hudUpdate(); checkEvents();
   focusNation(d.me, 0.55);
+  catchUp();
   SFX.ok();
   return true;
 }
 
 export function wireUi() {
   S.ui = { toPick, pickNation, startGame, openModal, closeModal, continueGame };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); else catchUp(); });
   window.addEventListener('pagehide', () => saveGame());
 }

@@ -4,6 +4,7 @@ import { fmtM, fmtPop, fmtN, SFX } from '../../util.js';
 import { econ, econRating, unrestLabel } from '../../economy.js';
 import { IDEOS, capitalName, govSystem, freedomLabel } from '../../politics.js';
 import { TECHS, TBY, startTech, techCost, techDays } from '../../research.js';
+import { queueResearch, jobsOf, fmtLeft, jobLeft, now, durationMs } from '../../timers.js';
 import { SHIPS } from '../../navy.js';
 import { wingsOf } from '../../airforce.js';
 import { nukeStatus, NUKE_TECH } from '../../nuclear.js';
@@ -46,19 +47,26 @@ function resBody() {
     return `<button class="tn ${done ? 'done' : cur ? 'cur' : open ? '' : 'lock'} ${S.M.tid === t.id ? 'sel' : ''} ${t.id === NUKE_TECH ? 'nuke' : ''}" data-a="tech" data-v="${t.id}">${t.id === NUKE_TECH ? '☢ ' : ''}${t.name}<span class="dim">Tier ${t.tier}</span></button>`;
   }).join('')}</div>`;
   const t = TBY[S.M.tid] && TBY[S.M.tid].cat === cat ? TBY[S.M.tid] : nodes.find((x) => !n.techs[x.id]) || nodes[0];
-  const slots = [0, 1].map((s) => {
-    const sl = n.slots[s];
-    if (sl) return `<div class="slot busy"><b>${TBY[sl.id].name}</b><span class="dim">${Math.ceil(sl.left)} days left</span></div>`;
-    const ok = t && !n.techs[t.id] && n.rp >= techCost(n, t) && (t.tier === 1 || n.techs[t.cat + (t.tier - 1)]) && !n.slots.some((x) => x && x.id === t.id);
-    return `<button class="slot ${ok ? 'ok' : ''}" data-a="startt" data-v="${s}">${t ? `Start <b>${t.name}</b> · ${techCost(n, t)} RP · ${techDays(t)} days` : 'Empty slot'}</button>`;
+  const nSlots = n.resSlots || 1;
+  const slots = Array.from({ length: nSlots }, (_, s) => {
+    const sl = (n.slots || [])[s];
+    const job = jobsOf(n.id, 'research').find((j) => sl && (j.id === sl.job || (j.payload && j.payload.techId === sl.id))) || jobsOf(n.id, 'research')[s];
+    if (sl || job) {
+      const id = (sl && sl.id) || (job && job.payload && job.payload.techId);
+      const left = job ? fmtLeft(jobLeft(job)) : (sl && sl.end ? fmtLeft(sl.end - now()) : '');
+      return `<div class="slot busy"><b>${(id && TBY[id]) ? TBY[id].name : 'Research'}</b><span class="dim">${left}</span></div>`;
+    }
+    const ok = t && !n.techs[t.id] && n.rp >= techCost(n, t) && (t.tier === 1 || n.techs[t.cat + (t.tier - 1)]) && jobsOf(n.id, 'research').length < nSlots;
+    const fromT = t ? ` · ${fmtLeft(durationMs('research', t.tier))}` : '';
+    return `<button class="slot ${ok ? 'ok' : ''}" data-a="startt" data-v="${s}">${t ? `Start <b>${t.name}</b> · ${techCost(n, t)} RP${fromT}` : 'Empty slot'}</button>`;
   }).join('');
   return `<div class="reslay"><div class="cats">${cats.map((k) => { const all = TECHS.filter((x) => x.cat === k), d = all.filter((x) => n.techs[x.id]).length; return `<button class="cat ${cat === k ? 'on' : ''}" data-a="cat" data-v="${k}"><div style="flex:1;text-align:left"><b>${NAMES[k]}</b><div class="dim sm">${d}/${all.length}</div></div></button>`; }).join('')}</div>
     <div>${tree}<div class="slots">${slots}</div>${card(`<b>${t.name}</b><div class="dim sm">${t.desc}</div><div class="sm" style="margin-top:4px">You have <b class="warn">${Math.floor(n.rp)}</b> research points.</div>`)}</div></div>`;
 }
-export const RES = { title: 'Research', help: 'Two research slots. Army ends in Nuclear weapons. Air Force extends air base and missile range. Navy extends fleet range; Blue-water Navy reaches every ocean.', body: resBody };
+export const RES = { title: 'Research', help: 'Research takes real time (seconds at first, up to a week at the top). Start with one lab; unlock a second later. Army ends in Nuclear weapons.', body: resBody };
 
 export const infActs = {
   cat(v) { S.M.cat = v; S.M.tid = null; },
   tech(v) { S.M.tid = v; },
-  startt(v) { const t = TBY[S.M.tid] || TECHS.filter((x) => x.cat === (S.M.cat || 'arm')).find((x) => !me().techs[x.id]); if (t && startTech(me(), t, +v)) SFX.ok(); else SFX.deny(); },
+  startt(v) { const t = TBY[S.M.tid] || TECHS.filter((x) => x.cat === (S.M.cat || 'arm')).find((x) => !me().techs[x.id]); const r = t && queueResearch(me(), t, +v); if (r && r.ok) SFX.ok(); else SFX.deny(); },
 };

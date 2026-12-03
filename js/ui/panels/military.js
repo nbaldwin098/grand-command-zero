@@ -3,6 +3,7 @@ import { S } from '../../state.js';
 import { fmtM, fmtN, SFX } from '../../util.js';
 import { econ, readyMan, activePer, reservesOf, paramilOf, powerRank, powerLabel } from '../../economy.js';
 import { recruit } from '../../military.js';
+import { queueRecruit, queueShip, queueWing, queueMissiles, queueNuke, jobsOf, fmtLeft, jobLeft, now } from '../../timers.js';
 import { SHIPS, buildShip, shipCost, portsOf, myShips, navRange } from '../../navy.js';
 import { basesOf, wingsOf, buildWing, airRange, WING_COST } from '../../airforce.js';
 import { launchers, buyMissiles, MISSILE_COST } from '../../missiles.js';
@@ -26,7 +27,9 @@ function army() {
   const spots = S.P.filter((p) => p.owner === S.G.me && p.ctrl === S.G.me);
   const cap = spots.find((p) => p.cap) || spots[0];
   const c3 = 3 * n.recCost, c8 = 8 * n.recCost;
-  return `${powerCards(n)}${cap ? card(`<div class="btns">${btn(`+3 divisions · ${fmtM(c3)}`, 'reccap', 3, 'or')}${btn(`+8 divisions · ${fmtM(c8)}`, 'reccap', 8, 'or')}</div><div class="sm dim" style="margin-top:6px">Or tap a province you fully control and recruit there. Tap your army, then tap where it should go.</div>`, 'RECRUIT AT ' + cap.name.toUpperCase()) : ''}
+  const tr = jobsOf(n.id, 'train')[0];
+  const tlab = tr ? `${tr.label} · ${fmtLeft(jobLeft(tr))}` : null;
+  return `${powerCards(n)}${cap ? card(`<div class="btns">${btn(tlab || `+3 divisions · ${fmtM(c3)}`, 'reccap', 3, 'or')}${btn(tlab || `+8 divisions · ${fmtM(c8)}`, 'reccap', 8, 'or')}</div><div class="sm dim" style="margin-top:6px">Training takes real time (seconds at first, up to a week later). Or tap a province you fully control and recruit there.</div>`, 'RECRUIT AT ' + cap.name.toUpperCase()) : ''}
     ${card(`<div class="row0"><span>Nuclear weapons</span><b class="${isNuclear(n) ? 'neg' : ''}">☢ ${nukeStatus(n)}</b></div>`, 'STRATEGIC')}`;
 }
 
@@ -76,13 +79,31 @@ export const MIL = {
 };
 
 export const milActs = {
-  reccap(v) { const n = me(); const cap = S.P.filter((p) => p.owner === S.G.me && p.ctrl === S.G.me).find((p) => p.cap) || S.P.find((p) => p.owner === S.G.me && p.ctrl === S.G.me); if (cap && recruit(S.G.me, cap.id, +v)) SFX.buy(); else SFX.deny(); },
-  bship(v) { if (buildShip(S.G.me, S.M.port, v)) SFX.buy(); else SFX.deny(); },
+  reccap(v) {
+    const cap = S.P.filter((p) => p.owner === S.G.me && p.ctrl === S.G.me).find((p) => p.cap) || S.P.find((p) => p.owner === S.G.me && p.ctrl === S.G.me);
+    const r = cap && queueRecruit(S.G.me, cap.id, +v);
+    if (r && r.ok) { toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true); SFX.buy(); } else { toast(r && r.err === 'busy' ? 'Training is already underway.' : 'Cannot train that now.'); SFX.deny(); }
+  },
+  bship(v) {
+    const r = queueShip(S.G.me, S.M.port, v);
+    if (r.ok) { toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true); SFX.buy(); } else { toast(r.err === 'busy' ? 'A ship is already being built.' : 'Cannot build that now.'); SFX.deny(); }
+  },
   port(v) { S.M.port = +v; return 'norender'; },
-  bwing() { const e = buildWing(S.G.me); if (e) { toast(e); SFX.deny(); } else SFX.buy(); },
-  bmsl() { const e = buyMissiles(S.G.me, 2); if (e) { toast(e); SFX.deny(); } else SFX.buy(); },
+  bwing() {
+    const r = queueWing(S.G.me);
+    if (r.ok) { toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true); SFX.buy(); } else { toast(r.err === 'busy' ? 'A wing is already training.' : 'Cannot train a wing now.'); SFX.deny(); }
+  },
+  bmsl() {
+    const r = queueMissiles(S.G.me, 2);
+    if (r.ok) { toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true); SFX.buy(); } else { toast(r.err === 'busy' ? 'Missiles are already being built.' : 'Cannot build missiles now.'); SFX.deny(); }
+  },
   nukeprog() {
-    const e = startProgram(me());
-    if (e) { toast(e); SFX.deny(); } else { toast('Nuclear program started. The world is watching.'); SFX.war(); }
+    const n = me();
+    const c = programCheck(n);
+    if (!c.ok) { toast(c.why[0]); SFX.deny(); return; }
+    const cost = n.incD * 90;
+    const r = queueNuke(n, cost);
+    if (r.ok) { toast('Nuclear program started. The world is watching. ' + fmtLeft(jobLeft(r.job))); SFX.war(); }
+    else { toast(r.err === 'busy' ? 'A program is already running.' : 'Cannot start that now.'); SFX.deny(); }
   },
 };

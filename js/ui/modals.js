@@ -1,9 +1,11 @@
 // Panel shell (open/close/render), events queue, selection sheet, map command modes, and the action dispatcher.
 import { S } from '../state.js';
-import { $, SFX } from '../util.js';
+import { $, SFX, fmtM } from '../util.js';
 import { WAR_PP } from '../catalog.js';
 import { declareWar, makePeace, formAlliance, warOf, warCheck, evalPeace } from '../diplomacy.js';
-import { recruit, spawn } from '../military.js';
+import { recruit, spawn, orderMove, armyStr } from '../military.js';
+import { atWar } from '../relations.js';
+import { queueRecruit, queueDevelop, queueFort, jobsOf, fmtLeft, jobLeft } from '../timers.js';
 import { SHIPS, loadArmy, unloadShip } from '../navy.js';
 import { orderWing, recallWing, buildAirBase } from '../airforce.js';
 import { fireMissile } from '../missiles.js';
@@ -181,11 +183,14 @@ export function selUpdate() {
   const p = S.P[G.sel], owner = S.NA[p.owner], ctrl = S.NA[p.ctrl];
   const mine = p.ctrl === G.me && p.owner === G.me, hostile = G.wars.some((w) => (w.a === G.me && w.b === p.ctrl) || (w.b === G.me && w.a === p.ctrl));
   const here = G.armies.filter((x) => x.o === G.me && x.at === p.id);
-  el.innerHTML = `<h3>${p.name}</h3><div class="sub">${p.terr}${p.port ? ' · Port' : ''}${p.cap ? ' · Capital' : ''}${p.ruin ? ' · <span class="neg">damaged</span>' : ''} · ${owner.name}${p.ctrl !== p.owner ? ` (occupied by ${ctrl.name})` : ''}</div>
-    <div class="btns">${mine ? btn(`Recruit 3 · ${fmtCost(3)}`, 'rec', 3, 'or') : ''}${here.length ? btn('Select armies', 'selhere') : ''}${hostile ? btn('Missile strike here', 'mslhere', p.id, 'rd') : ''}${mine ? btn('Air base here', 'basehere', p.id, 'ghost') : ''}
-      ${btn('Country info', 'info', p.owner)}${p.owner !== G.me ? btn('Diplomacy', 'dip', p.owner) : ''}${btn('Close', 'desel', null, 'ghost')}</div>`;
+  const tr = jobsOf(G.me, 'train')[0];
+  const recLab = tr ? `${tr.label} · ${fmtLeft(jobLeft(tr))}` : `Recruit 3 · ${fmtM(3 * me().recCost)}`;
+  const warBtns = !mine ? `${btn('Naval invasion', 'naval', p.id, 'rd')}${btn('Push towards here', 'pushhere', p.id, 'rd')}` : '';
+  const buildBtns = mine ? `${btn(`Develop · lv ${(p.dev||0)+1}`, 'develop', p.id, 'or')}${btn(`Fort · lv ${(p.fort||0)+1}`, 'fortify', p.id)}${btn(recLab, 'rec', 3, 'or')}` : '';
+  el.innerHTML = `<h3>${p.name}</h3><div class="sub">${p.terr}${p.port ? ' · Port' : ''}${p.cap ? ' · Capital' : ''}${p.ruin ? ' · <span class="neg">damaged</span>' : ''} · ${owner.name}${p.ctrl !== p.owner ? ` (occupied by ${ctrl.name})` : ''}${mine ? ` · dev ${p.dev||0} · fort ${p.fort||0}` : ''}</div>
+    <div class="btns">${buildBtns}${here.length ? btn('Select armies', 'selhere') : ''}${hostile ? btn('Missile strike here', 'mslhere', p.id, 'rd') : ''}${mine ? btn('Air base here', 'basehere', p.id, 'ghost') : ''}
+      ${warBtns}${btn('Country info', 'info', p.owner)}${p.owner !== G.me ? btn('Diplomacy', 'dip', p.owner) : ''}${btn('Close', 'desel', null, 'ghost')}</div>`;
 }
-const fmtCost = (k) => { const v = k * me().recCost; return v >= 1000 ? '$' + (v / 1000).toFixed(1) + 'B' : '$' + Math.round(v) + 'M'; };
 
 const ALL = { ...ecoActs, ...polActs, ...milActs, ...dipActs, ...infActs, ...moreActs, ...mkActs };
 export function actAll(a, v, el) {
@@ -219,7 +224,27 @@ export function actAll(a, v, el) {
     case 'basemode': closeModal(); setMode({ k: 'base' }); return;
     case 'basehere': modeTapOnce({ k: 'base' }, +v); return;
     case 'showbase': { const p = S.P[+v]; closeModal(); camTo(p.cx, p.cy, Math.max(S.cam.s, 0.5)); setMode({ k: 'base' }); return; }
-    case 'rec': { if (recruit(G.me, G.sel, +v)) SFX.buy(); else SFX.deny(); selUpdate(); hudUpdate(); return; }
+    case 'rec': { const r = queueRecruit(G.me, G.sel, +v); if (r.ok) SFX.buy(); else SFX.deny(); selUpdate(); hudUpdate(); return; }
+    case 'develop': { const r = queueDevelop(G.me, +v || G.sel); if (r.ok) { toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true); SFX.buy(); } else { toast(r.err === 'busy' ? 'All builders are busy.' : 'Cannot develop that now.'); SFX.deny(); } selUpdate(); hudUpdate(); return; }
+    case 'fortify': { const r = queueFort(G.me, +v || G.sel); if (r.ok) { toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true); SFX.buy(); } else { toast(r.err === 'busy' ? 'All builders are busy.' : 'Cannot fortify that now.'); SFX.deny(); } selUpdate(); hudUpdate(); return; }
+    case 'pushhere':
+    case 'naval': {
+      const pid = +v, foe = S.P[pid];
+      if (!foe) return;
+      if (!atWar(G.me, foe.ctrl) && foe.owner !== G.me && foe.ctrl !== G.me) {
+        toast('Declare war first (Diplomacy), then invade or push.');
+        S.ui.openModal('dip'); S.M.n = foe.owner; SFX.deny();
+        return;
+      }
+      const armies = G.armies.filter((x) => x.o === G.me);
+      if (!armies.length) { toast('Train an army first.'); SFX.deny(); return; }
+      const stack = armies.slice().sort((x, y) => y.str - x.str)[0];
+      const seaFirst = a === 'naval';
+      const ok = orderMove(stack, pid, seaFirst) || orderMove(stack, pid, !seaFirst);
+      if (ok) { toast(seaFirst ? 'Naval invasion is underway.' : 'Your army is pushing toward that province.'); SFX.ok(); }
+      else { toast('Cannot reach that province yet.'); SFX.deny(); }
+      selUpdate(); return;
+    }
     case 'selhere': selectArmies(G.armies.filter((x) => x.o === G.me && x.at === G.sel)); return;
     case 'allhere': { const at = G.selA[0].at; selectArmies(G.armies.filter((x) => x.o === G.me && x.at === at)); return; }
     case 'merge': {

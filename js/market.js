@@ -56,7 +56,7 @@ export function tickMarket() {
   for (let i = 0; i < N * N; i++) if (S.SAN[i]) sanc++;
   if (S.R() < 0.3) {
     const a = S.NA[(S.R() * N) | 0], b = S.NA[(S.R() * N) | 0];
-    if (a.alive && b.alive && a !== b && (!ZERO || G.day > 60) && a.id !== G.me && b.id !== G.me && !atWar(a.id, b.id) && !S.SAN[a.id * N + b.id] && (S.OP[a.id * N + b.id] || 0) > 0) sign(a.id, b.id);
+    if (a.alive && b.alive && a !== b && (!ZERO || G.day > 8) && a.id !== G.me && b.id !== G.me && !atWar(a.id, b.id) && !S.SAN[a.id * N + b.id] && (S.OP[a.id * N + b.id] || 0) > 0) sign(a.id, b.id);
   }
   mk.deals = deals;
   // Trade deals lift both partners' growth.

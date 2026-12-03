@@ -2,6 +2,7 @@ import { SFX } from '../util.js';
 // Left nav, bottom bar (treasury, PP, date), news and toasts.
 import { S } from '../state.js';
 import { $, $$, fmtM } from '../util.js';
+import { jobsOf, freeBuilders, fmtLeft, jobLeft, nextJob } from '../timers.js';
 import { econ, unrestLabel, ppRate } from '../economy.js';
 import { armyStr } from '../military.js';
 import { dateStr, timeStr } from '../sim.js';
@@ -81,9 +82,12 @@ export function navBadges() {
 
 export function buildBar() {
   $('#bar').innerHTML = `
+    <div id="jobsbar" class="jobsbar"></div>
+    <div class="barrow">
     <div class="cell"><div><small>Treasury</small><b id="b-tr"></b></div></div>
     <div class="cell" id="b-ppwrap"><div><small>Political power</small><b id="b-pp"></b></div></div>
-    <div class="cell" id="b-datec"><div><small>Date</small><b id="b-date"></b></div></div>`;
+    <div class="cell" id="b-datec"><div><small>Date</small><b id="b-date"></b></div></div>
+    </div>`;
   barH();
 }
 
@@ -110,6 +114,17 @@ export function hudUpdate() {
   tr.innerHTML = (n.treasury < 0 ? '−' + fmtM(-n.treasury) + ' <small style="display:inline">debt</small>' : fmtM(n.treasury)) + ` <span class="${n.netD >= 0 ? 'pos' : 'neg'}" style="font-size:12px">${n.netD >= 0 ? '+' : ''}${fmtM(n.netD)}</span>`;
   pp.innerHTML = Math.floor(n.pp) + ` <span class="pos" style="font-size:12px">+${ppRate(n).toFixed(1)}</span>`;
   dt.innerHTML = dateStr(G.day) + ` <span class="dim" style="font-size:11px">${timeStr()}</span>`;
+  const jb = $('#jobsbar');
+  if (jb) {
+    const busy = jobsOf(n.id);
+    const free = freeBuilders(n);
+    const nxt = nextJob(n.id);
+    const bits = [`Builders ${free}/${n.builders || 2}`];
+    if (nxt) bits.push(`${nxt.label} · ${fmtLeft(jobLeft(nxt))}`);
+    else if (!busy.length) bits.push('All queues idle');
+    else bits.push(busy.length + ' jobs running');
+    jb.innerHTML = bits.map((b, i) => `<span class="${i===0?'jb-free':''}">${b}</span>`).join('<span class="jb-dot">·</span>');
+  }
   warBarUpdate();
   navBadges();
 }

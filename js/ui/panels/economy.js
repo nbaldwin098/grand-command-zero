@@ -98,7 +98,7 @@ function sanctions() {
 }
 
 function rpTab() {
-  const n = me(), buy = Math.max(40, n.daily * 0.15);
+  const n = me(), buy = Math.max(n.daily * 8, 15 / 1e6);
   return `<div class="grid2"><div class="stat"><small>Research points</small><b>${Math.floor(n.rp)}</b></div><div class="stat"><small>RP / day</small><b class="pos">+${(n.rpD * 0.5).toFixed(1)}</b></div></div>
     <div class="dim sm" style="margin:8px 0">Education & science and infrastructure spending raise RP per day.</div>${btn(`Buy 20 RP · ${fmtM(buy)}`, 'buyrp', null, 'or')}`;
 }
@@ -120,5 +120,5 @@ export const ecoActs = {
   propose(v) { const n = me(); proposeBudget(n, v, S.M.draft[v]); delete S.M.draft[v]; toast('Sent to parliament. The vote is in 7 days.'); SFX.ok(); },
   undraft(v) { if (S.M.draft) delete S.M.draft[v]; },
   unsan(v) { S.SAN[S.G.me * S.N + +v] = 0; },
-  buyrp() { const n = me(), buy = Math.max(40, n.daily * 0.15); n.treasury -= buy; n.rp += 20; SFX.buy(); },
+  buyrp() { const n = me(), buy = Math.max(n.daily * 8, 15 / 1e6); if (n.treasury < buy) { SFX.deny(); return; } n.treasury -= buy; n.rp += 20; SFX.buy(); },
 };

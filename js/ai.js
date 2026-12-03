@@ -4,6 +4,7 @@ import { S } from './state.js';
 import { allied, atWar } from './relations.js';
 import { declareWar, formAlliance, makePeace, warOf, warScore, demandCost, applyBetrayal } from './diplomacy.js';
 import { armyStr, armyStrAt, alliesStr, recruit, dijkstraAll, pathTo, addTroops } from './military.js';
+import { queueRecruit, queueResearch, queueShip, queueWing, buyBuilder, freeBuilders } from './timers.js';
 import { econ, setTarget } from './economy.js';
 import { isNuclear } from './nuclear.js';
 import { aiAir, buildWing, wingsOf } from './airforce.js';
@@ -95,7 +96,7 @@ function aiNavy(n, wars) {
     if ((counts.transport || 0) < 2) typ = 'transport';
     else if ((counts.submarine || 0) < 1) typ = 'submarine';
     else if ((counts.carrier || 0) < 1 && n.gdp > 400) typ = 'carrier';
-    buildShip(n.id, ports[(R() * ports.length) | 0].id, typ);
+    queueShip(n.id, ports[(R() * ports.length) | 0].id, typ);
   }
   let acts = 0;
   for (const s of G.ships) {
@@ -147,15 +148,16 @@ export function aiThink(n) {
   econ(n);
   // Budget: raise taxes when broke, cut them when rich or restless; more defence in wartime.
   const tt = n.tgt.tax;
+  if (freeBuilders(n) === 0 && (n.builders || 2) < 4 && n.treasury > n.daily * 40) buyBuilder(n);
   if (n.netD < 0 && n.treasury < n.daily * 0.3 * 8 && tt < n.tax0 + 8) setTarget(n, 'tax', tt + 1);
   else if ((n.treasury > n.daily * 0.3 * 40 || n.unrest > 55) && tt > n.tax0 - 4) setTarget(n, 'tax', tt - 1);
   const atWarNow = G.wars.some((w) => w.a === n.id || w.b === n.id);
   if (atWarNow && n.tgt.def < 140 && n.netD > 0) setTarget(n, 'def', n.tgt.def + 10);
   else if (!atWarNow && n.tgt.def > 100 && R() < 0.2) setTarget(n, 'def', n.tgt.def - 10);
-  for (let s = 0; s < 2; s++) {
+  for (let s = 0; s < (n.resSlots || 1); s++) {
     if (!n.slots[s] && R() < 0.3) {
       const t = nextTech(n);
-      if (t && n.rp >= techCost(n, t)) startTech(n, t, s);
+      if (t && n.rp >= techCost(n, t)) queueResearch(n, t, s);
     }
   }
   const wars = G.wars.filter((w) => w.a === n.id || w.b === n.id);
@@ -177,7 +179,7 @@ export function aiThink(n) {
         }
       }
       const k = Math.min(6, Math.floor(n.treasury * 0.5 / n.recCost));
-      if (k >= 1) recruit(n.id, best.id, k);
+      if (k >= 1) queueRecruit(n.id, best.id, k);
     }
   }
   if (!wars.length && G.wars.length < 7 && G.day > 25 && R() < 0.007 * n.aggr && n.army >= 3) {
@@ -204,7 +206,7 @@ export function aiThink(n) {
       if (armyStr(n.id) > armyStr(b) * 1.3) declareWar(n.id, b, false, null, { betray: true });
     }
   }
-  if (R() < 0.015 && n.al < 0 && n.alive && (!ZERO || G.day > 90)) {
+  if (R() < 0.015 && n.al < 0 && n.alive && (!ZERO || G.day > 8)) {
     const nb = neighNations(n.id).filter((b) => NA[b].alive && NA[b].al < 0 && S.OP[n.id * N + b] > 25 && !atWar(n.id, b));
     if (nb.length) {
       const b = nb[(R() * nb.length) | 0];
@@ -216,6 +218,6 @@ export function aiThink(n) {
   aiNavy(n, wars);
   aiAir(n, wars);
   aiMissiles(n, wars);
-  if (wars.length && n.treasury > n.recCost * 10 && n.A0 >= 20 && wingsOf(n.id).length < (n.A0 >= 150 ? 4 : n.A0 >= 60 ? 2 : 1) && R() < 0.05) buildWing(n.id);
+  if (wars.length && n.treasury > n.recCost * 10 && n.A0 >= 20 && wingsOf(n.id).length < (n.A0 >= 150 ? 4 : n.A0 >= 60 ? 2 : 1) && R() < 0.05) queueWing(n.id);
   if (wars.length && n.missiles < 3 && n.treasury > n.recCost * 6 && R() < 0.1) buyMissiles(n.id, 2);
 }

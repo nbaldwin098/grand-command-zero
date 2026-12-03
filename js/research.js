@@ -39,16 +39,6 @@ export function nextTech(n) {
 }
 
 export function tickResearch(n) {
-  for (let s = 0; s < 2; s++) {
-    const sl = n.slots[s];
-    if (!sl) continue;
-    sl.left -= 1 * (n.eq.res);
-    if (sl.left <= 0) {
-      n.techs[sl.id] = 1;
-      n.slots[s] = null;
-      recalcMods(n);
-      return TBY[sl.id];
-    }
-  }
+  // Research finishes on the wall-clock timer in timers.js, not on game days.
   return null;
 }

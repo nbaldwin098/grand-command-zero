@@ -1,9 +1,11 @@
 // "More" grid and its small panels: wars, alliances, rankings, news, terrain, settings, help, suggestions, change country, trade, leaderboard.
 import { S } from '../../state.js';
 import { PFX } from '../../config.js';
-import { AU, setSnd, fmtM, SFX } from '../../util.js';
+import { AU, setSnd, fmtM, fmtPct, SFX } from '../../util.js';
 import { TERR_MOD } from '../../catalog.js';
 import { powerOf } from '../../economy.js';
+import { buyBuilder, hutCost, freeBuilders, queueInfra, fmtLeft, jobLeft, jobsOf } from '../../timers.js';
+import { Z } from '../../config.js';
 import { warMood } from '../../diplomacy.js';
 import { atWar } from '../../relations.js';
 import { nukeStatus } from '../../nuclear.js';
@@ -15,9 +17,10 @@ import { saveGame, hasSave, leaderboard, scoreOf } from '../../save.js';
 import { buildTerrain } from '../../render.js';
 
 const TILES = [
-  ['wars', 'Wars', '⚔'], ['als', 'Alliances', '🤝'], ['rank', 'Rankings', '🏆'], ['news', 'News', '📰'],
-  ['terr', 'Terrain map', '⛰'], ['set', 'Settings', '⚙'], ['help', 'Help', '?'], ['sug', 'Suggestion box', '✉'],
-  ['chg', 'Change country', '⇄'], ['trade', 'Trade · stocks', '📈'], ['lead', 'Leaderboard', '★'], ['cust', 'Customise nation', '🎨'],
+  ['wars', 'Wars', '⚔'], ['als', 'Alliances', '🤝'], ['rank', 'Rankings', '🏆'], ['wrank', 'World rankings', '🌐'],
+  ['build', 'Builders', '🔨'], ['news', 'News', '📰'], ['terr', 'Terrain map', '⛰'], ['set', 'Settings', '⚙'],
+  ['help', 'Help', '?'], ['sug', 'Suggestion box', '✉'], ['chg', 'Change country', '⇄'], ['trade', 'Trade · stocks', '📈'],
+  ['lead', 'Leaderboard', '★'], ['cust', 'Customise nation', '🎨'],
 ];
 export const MORE = {
   title: 'More', help: 'Everything that is not on the left bar.',
@@ -42,13 +45,32 @@ function sub(k) {
   }
   if (k === 'cust') return customBody(back());
   if (k === 'rank') {
-    const by = k === 'rank' ? (n) => powerOf(n) : (n) => S.P.filter((p) => p.owner === n.id).length;
-    const rows = S.NA.filter((n) => n.alive).map((n) => [n, by(n)]).sort((a, b) => b[1] - a[1]).slice(0, 30);
-    return back() + sect(k === 'rank' ? 'MILITARY POWER' : 'PROVINCES HELD') + rows.map(([n, s], i) => `<div class="row ${n.id === G.me ? 'me' : ''}" data-a="pickn" data-v="${n.id}"><b style="width:28px">${i + 1}</b>${flag(n.id)}<div style="flex:1"><b>${n.name}</b><div class="sm dim">☢ ${nukeStatus(n)}</div></div><b>${s}</b></div>`).join('');
+    const rows = S.NA.filter((n) => n.alive).map((n) => [n, powerOf(n)]).sort((a, b) => b[1] - a[1]).slice(0, 30);
+    return back() + sect('MILITARY POWER') + rows.map(([n, s], i) => `<div class="row ${n.id === G.me ? 'me' : ''}" data-a="pickn" data-v="${n.id}"><b style="width:28px">${i + 1}</b>${flag(n.id)}<div style="flex:1"><b>${n.name}</b><div class="sm dim">☢ ${nukeStatus(n)}</div></div><b>${s}</b></div>`).join('');
+  }
+  if (k === 'wrank') {
+    const gdpOf = (n) => (n.gdp || 0) * (n.gi || 1);
+    const world = S.NA.filter((n) => n.alive).reduce((s, n) => s + gdpOf(n), 0) || 1;
+    const all = S.NA.filter((n) => n.alive).map((n) => [n, gdpOf(n)]).sort((a, b) => b[1] - a[1]);
+    const rows = all.slice(0, 40);
+    const line = ([n, g], i) => `<div class="row ${n.id === G.me ? 'me' : ''}" data-a="pickn" data-v="${n.id}"><b style="width:28px">${i + 1}</b>${flag(n.id)}<div style="flex:1"><b>${n.name}</b><div class="sm dim">${fmtPct(n.growth)} growth · ${(g / world * 100).toFixed(1)}% of world</div></div><b>${fmtM(g)}</b></div>`;
+    return back() + sect('WORLD GDP') + rows.map((r, i) => line(r, i)).join('');
+  }
+  if (k === 'build') {
+    const n = S.NA[G.me];
+    const free = freeBuilders(n);
+    const jobs = jobsOf(n.id);
+    const nextHut = (n.builders || 2) < (Z.maxBuilders || 5);
+    const hutJ = jobs.find((j) => j.kind === 'hut');
+    const infJ = jobs.find((j) => j.kind === 'infra');
+    return back() + card(`<p>You have <b>${n.builders || 2}</b> builders (${free} free). Start with two; you can unlock up to ${Z.maxBuilders || 5}.</p>
+      <p class="sm dim">Develop and fortify provinces, or improve infrastructure, with a free builder. Each job takes real time — seconds at first, up to a week at the top levels. Timers keep running while you're away.</p>
+      ${jobs.length ? '<div class="sm">' + jobs.map((j) => `${j.label} · ${fmtLeft(jobLeft(j))}`).join('<br>') + '</div>' : '<div class="dim sm">No jobs running.</div>'}
+      <div class="btns" style="margin-top:8px">${nextHut ? btn(hutJ ? `Hut · ${fmtLeft(jobLeft(hutJ))}` : `Unlock a builder · ${fmtM(hutCost(n))}`, 'buybuild', null, 'or') : '<span class="dim sm">All builder huts unlocked.</span>'}${btn(infJ ? `Works · ${fmtLeft(jobLeft(infJ))}` : 'Infrastructure works', 'doinfra', null)}</div>`, 'BUILDERS');
   }
   if (k === 'news') return back() + (G.news.length ? G.news.slice(-40).reverse().map((h) => `<div class="row sm">${h}</div>`).join('') : card('No news yet.'));
   if (k === 'terr') return back() + `<div class="btns" style="margin-bottom:8px">${btn(S.terrMap ? 'Hide terrain on the map' : 'Show terrain on the map', 'terrmap', null, 'or')}</div>` + card(Object.entries(TERR_MOD).map(([t, m]) => `<div class="row0"><span>${t}</span><b class="${m > 0 ? 'neg' : 'pos'}">${m ? `−${Math.round(m * 100)}% attacker speed` : 'no penalty'}</b></div>`).join(''), 'TERRAIN');
-  if (k === 'help') return back() + card(`<p>Pinch to zoom and drag to pan. Tap a country to inspect it.</p><p><b>Army:</b> tap your division, then tap where it should go.</p><p><b>Navy:</b> tap a ship, then tap the sea or a coast. Transports carry troops.</p><p><b>Air force:</b> Military › Air force › Command a wing, choose Air support or Strike, then tap a province in range (circles show the range).</p><p><b>Missiles:</b> Military › Air force › Missile strike, then tap a target in range of a destroyer, submarine or air base.</p><p><b>Nukes:</b> research them last in Army, run a program, and remember: one launch ends the world.</p><p>Change speed and pause in Settings.</p>`, 'HOW TO PLAY');
+  if (k === 'help') return back() + card(`<p>This is a daily-play game. Every country starts small — a few hundred people and a few hundred dollars — and keeps its land.</p><p>Builds, upgrades, research and training use <b>real-time timers</b> (seconds at first, up to a week at the top). They keep running while the game is closed.</p><p>You start with two builders. Unlock more under More › Builders. Research and training have their own queues.</p><p>The world also moves in real time: one game day is one real hour. If you come back after a long break, up to 48 hours of world time is caught up, and any finished jobs complete in full.</p><p>Tap your land to develop or recruit. Tap foreign land for Naval invasion or Push towards here (declare war first if needed).</p>`, 'HOW TO PLAY');
   if (k === 'sug') {
     const notes = sugList();
     return back() + card(`<textarea id="sugtx" rows="3" class="search" placeholder="What should change in the game?"></textarea><div class="btns" style="margin-top:8px">${btn('Add suggestion', 'sugsave', null, 'or')}</div><div class="sm dim">Kept on this device.</div>`, 'SUGGESTION BOX')
@@ -60,13 +82,11 @@ function sub(k) {
 }
 
 function settingsBody() {
-  const G = S.G;
-  return `<div class="card"><h4>Game speed</h4><div id="spd-set"><button data-sp="0" class="${G.paused ? 'on' : ''}">${IC.pause} Pause</button>${[1, 2, 4, 8].map((v, i) => `<button data-sp="${i + 1}" class="${!G.paused && G.spi === i + 1 ? 'on' : ''}">${v}×</button>`).join('')}</div>
-    <div class="sm dim">1× = 3 seconds per game day (about 18 minutes a year). 8× is about 2½ minutes a year.</div></div>
+  return `${card(`<p>Time is real. One game day is one real hour. Builds and training use their own timers and keep running while you're away.</p><p class="sm dim">The world and the AI also advance while the game is closed (up to 48 hours of catch-up). Finished jobs always complete, even after a longer break.</p>`, 'REAL TIME')}
     ${card(`<div class="btns">${btn(AU.on ? '🔊 Sound on' : '🔇 Sound off', 'snd', null, AU.on ? 'or' : '')}</div>`, 'SOUND')}
-    ${card(`<div class="btns">${btn('Save now', 'save', null, 'or')}${hasSave() ? btn('Load last save', 'load', null) : ''}${btn('New game', 'new', null, 'rd')}</div><div class="sm dim">Autosaves every game month and when you leave the app.${hasSave() ? ` Last save: ${hasSave().name}, ${hasSave().date}.` : ''}</div>`, 'SAVE GAME')}`;
+    ${card(`<div class="btns">${btn('Save now', 'save', null, 'or')}${hasSave() ? btn('Load last save', 'load', null) : ''}${btn('New game', 'new', null, 'rd')}</div><div class="sm dim">Autosaves every game month and when you leave the app. Timestamps are saved so catch-up works on load.${hasSave() ? ` Last save: ${hasSave().name}, ${hasSave().date}.` : ''}</div>`, 'SAVE GAME')}`;
 }
-export const SET = { title: 'Settings', help: 'Game speed lives only here.', body: settingsBody };
+export const SET = { title: 'Settings', help: 'This game runs on the real clock.', body: settingsBody };
 export const MORE_SUB = (k) => sub(k);
 
 export const moreActs = {
@@ -76,6 +96,16 @@ export const moreActs = {
   terrmap() { if (!S.terrCv) buildTerrain(); S.terrMap = !S.terrMap; S.G.dirty = true; },
   save() { toast(saveGame() ? 'Game saved.' : 'Could not save.', true); },
   load() { S.ui.closeModal(true); S.ui.continueGame(); return 'norender'; },
+  buybuild() {
+    const n = S.NA[S.G.me], r = buyBuilder(n);
+    if (r.ok) toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true);
+    else toast(r.err === 'busy' ? 'All builders are busy.' : r.err === 'max' ? 'You already have every builder.' : 'Cannot afford that yet.');
+  },
+  doinfra() {
+    const n = S.NA[S.G.me], r = queueInfra(n.id);
+    if (r.ok) toast(r.job.label + ' · ' + fmtLeft(jobLeft(r.job)), true);
+    else toast(r.err === 'busy' ? 'All builders are busy.' : 'Cannot start that now.');
+  },
   sugdel(v) { const l = sugList(); l.splice(+v, 1); localStorage.setItem(PFX + '_sugs', JSON.stringify(l)); },
   ...customActs,
   sugsave() { const t = document.getElementById('sugtx'); if (!t || !t.value.trim()) return; const l = sugList(); l.unshift({ t: t.value.trim(), at: Date.now() }); localStorage.setItem(PFX + '_sugs', JSON.stringify(l.slice(0, 50))); toast('Thanks! Suggestion saved.', true); },
